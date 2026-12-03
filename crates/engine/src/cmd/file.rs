@@ -365,14 +365,15 @@ fn report_damage(s: &mut Session, damaged: &Damage) -> Result<()> {
 
 /// Encode the presentation in `format` (`deckcraft`, `pptx`, `potx`, `ppsx`, `outline`, `pdf`, `gif`).
 pub fn save_bytes(doc: &Presentation, format: &str) -> Result<Vec<u8>> {
-    match format {
+    match output_format(format)? {
         f @ ("pptx" | "potx" | "ppsx") => deckcraft_pptx::export_as(doc, f).map_err(|e| EngineError::Other(e.to_string())),
         "outline" | "txt" => Ok(deckcraft_format::slides_to_outline(doc).into_bytes()),
         "rtf" => Ok(deckcraft_format::rtf::slides_to_rtf(doc).into_bytes()),
         "pdf" => deckcraft_pdf::export(doc, &Default::default()).map_err(|e| EngineError::Other(e.to_string())),
         "gif" => gif_bytes(doc, &Value::Null),
         "png" | "jpeg" | "jpg" => Err(EngineError::Other("saving a presentation as a single image isn't supported; use file.export".into())),
-        _ => deckcraft_format::save(doc).map_err(|e| EngineError::Other(e.to_string())),
+        "deckcraft" => deckcraft_format::save(doc).map_err(|e| EngineError::Other(e.to_string())),
+        _ => Err(EngineError::Other(format!("Unsupported output format: {format}"))),
     }
 }
 
@@ -456,7 +457,7 @@ pub fn pdf_bytes(doc: &Presentation, p: &Value) -> Result<Vec<u8>> {
 }
 
 /// The output extensions [`format_for_path`] maps to a writer of that format.
-pub const WRITABLE_EXTENSIONS: &[&str] = &["deckcraft", "pptx", "potx", "ppsx", "pdf", "png", "jpg", "jpeg", "gif", "txt", "md", "rtf"];
+pub const WRITABLE_EXTENSIONS: &[&str] = &["deckcraft", "slidecraft", "pptx", "potx", "ppsx", "pdf", "png", "jpg", "jpeg", "gif", "txt", "md", "rtf"];
 
 /// The format a file named `path` is written in, or `None` when its extension names no format
 /// DeckCraft writes (`.odp`, `.svg`, no extension …): [`format_for_path`] would save
@@ -464,6 +465,39 @@ pub const WRITABLE_EXTENSIONS: &[&str] = &["deckcraft", "pptx", "potx", "ppsx", 
 pub fn writable_format_for_path(path: &str) -> Option<&'static str> {
     let ext = std::path::Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
     WRITABLE_EXTENSIONS.contains(&ext.as_str()).then(|| format_for_path(path))
+}
+
+fn output_format(format: &str) -> Result<&'static str> {
+    Ok(match format.to_ascii_lowercase().as_str() {
+        "deckcraft" | "slidecraft" => "deckcraft",
+        "pptx" => "pptx",
+        "potx" => "potx",
+        "ppsx" => "ppsx",
+        "pdf" => "pdf",
+        "gif" => "gif",
+        "png" => "png",
+        "jpeg" | "jpg" => "jpeg",
+        "outline" | "txt" | "md" => "outline",
+        "rtf" => "rtf",
+        _ => return Err(EngineError::Other(format!("Unsupported output format: {format}"))),
+    })
+}
+
+fn checked_output_format(path: &str, explicit: Option<&str>) -> Result<&'static str> {
+    let extension = std::path::Path::new(path).extension().filter(|ext| !ext.is_empty());
+    let inferred = if extension.is_some() {
+        Some(writable_format_for_path(path).ok_or_else(|| EngineError::Other(format!("Unsupported output filename: {path}")))?)
+    } else {
+        None
+    };
+    if let Some(format) = explicit {
+        let requested = output_format(format)?;
+        if inferred.is_some_and(|value| value != requested) {
+            return Err(EngineError::Other("The filename extension does not match the selected output format".into()));
+        }
+        return Ok(requested);
+    }
+    Ok(inferred.unwrap_or("deckcraft"))
 }
 
 /// Animated GIF bytes for `doc` with the options in `p` (see [`crate::gif_export::GifOptions::from_params`]).
@@ -523,7 +557,7 @@ fn save(s: &mut Session, p: &Value) -> Result<Value> {
         s.ui_requests.push(crate::UiRequest::PickFile { purpose: "saveAs".into() });
         return Ok(json!({"needsPath": true}));
     };
-    let format = str_param(p, "format").unwrap_or(format_for_path(&path));
+    let format = checked_output_format(&path, str_param(p, "format"))?;
     let bytes = save_bytes(&s.doc()?.doc, format)?;
     write_file(&path, &bytes)?;
     mark_saved(s, Some(path.clone()))?;
@@ -610,14 +644,14 @@ fn color_at(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn export(s: &mut Session, p: &Value) -> Result<Value> {
     let path = str_param(p, "path").ok_or_else(|| bad("file.export", "missing `path`"))?.to_string();
-    let format = str_param(p, "format").unwrap_or(format_for_path(&path)).to_string();
+    let format = checked_output_format(&path, str_param(p, "format"))?;
     let st = s.doc()?;
     let scale = finite_scale(f64_or(p, "scale", 2.0));
     let transparent = bool_or(p, "transparentBackground", false);
     if transparent && format != "png" {
         return Err(bad("file.export", format!("a transparent background is for PNG export, not {format}")));
     }
-    match format.as_str() {
+    match format {
         "png" | "jpeg" | "jpg" => {
             let slides: Vec<usize> = match opt_usize_param(p, "slide", "file.export")? {
                 Some(i) => vec![i],
@@ -675,7 +709,7 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
             }))
         }
         "pptx" | "potx" | "ppsx" | "deckcraft" | "outline" | "txt" | "rtf" => {
-            let bytes = save_bytes(&st.doc, &format)?;
+            let bytes = save_bytes(&st.doc, format)?;
             write_file(&path, &bytes)?;
             Ok(json!({"path": path, "bytes": bytes.len()}))
         }
@@ -828,6 +862,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn invalid_output_formats_preserve_existing_destinations() {
+        let dir = scratch("unsupported-output");
+        let mut session = crate::Session::with_new();
+        for command in ["file.save", "file.export"] {
+            for name in ["copy.odp", "copy.pdf"] {
+                let path = dir.join(name);
+                std::fs::write(&path, b"existing copy").unwrap();
+                assert!(session.execute(command, serde_json::json!({"path": path, "format": "deckcraft"})).is_err());
+                assert_eq!(std::fs::read(path).unwrap(), b"existing copy");
+            }
+        }
+        assert!(session.execute("file.saveBytes", serde_json::json!({"format": "odp"})).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
