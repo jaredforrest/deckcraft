@@ -482,7 +482,7 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                             if ext == "png" { img.to_png() } else { img.to_jpeg(92) }
                         }
                         "pdf" => match crate::pdf_output::render_pdf(&s.doc, &pdf_params) { Ok(bytes) => bytes, Err(error) => { app.set_status(error); return false; } },
-                        other => deckcraft_engine::cmd::file::save_bytes(&s.doc, other).unwrap_or_default(),
+                        other => match deckcraft_engine::cmd::file::save_bytes(&s.doc, other) { Ok(bytes) => bytes, Err(error) => { app.set_status(error.to_string()); return false; } },
                     };
                     dl(&suggested, &bytes);
                 } else {

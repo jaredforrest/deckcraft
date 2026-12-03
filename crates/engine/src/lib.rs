@@ -19,6 +19,7 @@ pub mod links;
 pub mod recovery;
 pub mod sample;
 pub mod tools;
+mod output_formats;
 
 use std::sync::Arc;
 
