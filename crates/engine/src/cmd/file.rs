@@ -483,6 +483,7 @@ fn output_format(format: &str) -> Result<&'static str> {
     })
 }
 
+/// Validate a save or export filename against its requested encoding.
 pub fn checked_output_format(path: &str, explicit: Option<&str>) -> Result<&'static str> {
     let extension = std::path::Path::new(path).extension().filter(|ext| !ext.is_empty());
     let inferred = if extension.is_some() {
@@ -877,6 +878,7 @@ mod tests {
             ("copy.jpeg", "jpg", b"\xff\xd8"),
             ("copy.png", "PNG", b"\x89PNG"),
             ("copy.rtf", "RTF", b"{\\rtf"),
+            ("copy.gif", "GIF", b"GIF8"),
         ] {
             let path = dir.join(name);
             session.execute("file.export", &serde_json::json!({"path": path, "format": format, "scale": 0.05})).unwrap();

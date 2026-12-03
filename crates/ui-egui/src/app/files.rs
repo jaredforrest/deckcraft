@@ -532,10 +532,10 @@ impl SlideApp {
             .and_then(|format| save_bytes(&d.doc, format))
             .map_err(|e| e.to_string())
             .and_then(|bytes| {
-            let host = self.services.host_save.as_mut().ok_or("no page to save to")?;
-            host(&name, &bytes, save_as).map_err(|e| format!("Couldn't save {name}: {e}"))?;
-            mark_saved(&mut self.session, Some(name.clone())).map_err(|e| e.to_string())
-        });
+                let host = self.services.host_save.as_mut().ok_or("no page to save to")?;
+                host(&name, &bytes, save_as).map_err(|e| format!("Couldn't save {name}: {e}"))?;
+                mark_saved(&mut self.session, Some(name.clone())).map_err(|e| e.to_string())
+            });
         match saved {
             Ok(()) => {
                 self.set_status(format!("Saved {name}"));
