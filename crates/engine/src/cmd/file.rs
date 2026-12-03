@@ -676,7 +676,7 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
                 } else {
                     let pth = std::path::Path::new(&path);
                     let stem = pth.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| "Slide".into());
-                    let ext = pth.extension().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| format.clone());
+                    let ext = pth.extension().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| format.to_owned());
                     pth.with_file_name(format!("{stem}{}.{ext}", k + 1)).to_string_lossy().to_string()
                 };
                 // Say which slides made it when one can't be written (disk full part-way).
@@ -872,11 +872,11 @@ mod tests {
             for name in ["copy.odp", "copy.pdf"] {
                 let path = dir.join(name);
                 std::fs::write(&path, b"existing copy").unwrap();
-                assert!(session.execute(command, serde_json::json!({"path": path, "format": "deckcraft"})).is_err());
+                assert!(session.execute(command, &serde_json::json!({"path": path, "format": "deckcraft"})).is_err());
                 assert_eq!(std::fs::read(path).unwrap(), b"existing copy");
             }
         }
-        assert!(session.execute("file.saveBytes", serde_json::json!({"format": "odp"})).is_err());
+        assert!(session.execute("file.saveBytes", &serde_json::json!({"format": "odp"})).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
