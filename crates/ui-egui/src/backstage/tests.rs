@@ -323,6 +323,26 @@ fn save_as_and_export_run_the_file_commands() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn export_pdf_refuses_a_mismatched_picker_destination() {
+    let dir = temp_dir("mismatched-export");
+    let path = dir.join("existing.pptx");
+    std::fs::write(&path, b"existing presentation").unwrap();
+    let picker_path = path.clone();
+    let services = Services {
+        pick_save: Some(Box::new(move |_| Some(picker_path.to_string_lossy().into_owned()))),
+        ..Default::default()
+    };
+    let mut h = harness(SlideApp::new(Session::with_new(), services));
+    h.state_mut().run("app.backstage", json!({"page": "export"})).unwrap();
+    h.run_steps(3);
+    click_on_page(&h, "Create PDF");
+    h.run_steps(3);
+    assert_eq!(std::fs::read(&path).unwrap(), b"existing presentation");
+    assert!(h.state().session.active().unwrap().path.is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// Export › Change File Type › PNG offers "Transparent background" (#784): the PNG it saves
 /// leaves the slide background out. Other types don't show the option.
 #[test]

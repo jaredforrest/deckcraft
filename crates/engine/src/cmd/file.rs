@@ -483,7 +483,7 @@ fn output_format(format: &str) -> Result<&'static str> {
     })
 }
 
-fn checked_output_format(path: &str, explicit: Option<&str>) -> Result<&'static str> {
+pub fn checked_output_format(path: &str, explicit: Option<&str>) -> Result<&'static str> {
     let extension = std::path::Path::new(path).extension().filter(|ext| !ext.is_empty());
     let inferred = if extension.is_some() {
         Some(writable_format_for_path(path).ok_or_else(|| EngineError::Other(format!("Unsupported output filename: {path}")))?)
@@ -862,6 +862,32 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn supported_exports_match_their_filenames() {
+        let dir = scratch("supported-output");
+        let mut session = crate::Session::with_new();
+        for (name, format, signature) in [
+            ("copy.PPTX", "PPTX", b"PK".as_slice()),
+            ("copy.potx", "potx", b"PK"),
+            ("copy.ppsx", "ppsx", b"PK"),
+            ("copy.deckcraft", "deckcraft", b"PK"),
+            ("copy.pdf", "PDF", b"%PDF"),
+            ("copy.jpeg", "jpg", b"\xff\xd8"),
+            ("copy.png", "PNG", b"\x89PNG"),
+            ("copy.rtf", "RTF", b"{\\rtf"),
+        ] {
+            let path = dir.join(name);
+            session.execute("file.export", &serde_json::json!({"path": path, "format": format, "scale": 0.05})).unwrap();
+            let bytes = std::fs::read(path).unwrap();
+            assert!(bytes.starts_with(signature), "{name} had unexpected output bytes");
+        }
+        let path = dir.join("copy.md");
+        session.execute("file.export", &serde_json::json!({"path": path, "format": "outline"})).unwrap();
+        assert!(std::fs::read_to_string(dir.join("copy.md")).is_ok());
+        assert!(session.active().unwrap().path.is_none());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

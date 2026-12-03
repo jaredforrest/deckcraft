@@ -219,7 +219,10 @@ impl SlideApp {
                     self.set_status(format!("Exported {path}"));
                     true
                 }
-                Err(_) => false,
+                Err(error) => {
+                    self.set_status(error);
+                    false
+                }
             };
         }
         let Some(doc) = self.session.active().map(|d| d.doc.clone()) else { return false };
@@ -518,14 +521,17 @@ impl SlideApp {
     /// bytes, the presentation is saved and that name is its file. Returns the name, or why it
     /// wasn't saved (also shown in the status bar).
     pub(super) fn save_to_host(&mut self, ext: Option<&str>) -> Result<String, String> {
-        use deckcraft_engine::cmd::file::{format_for_path, mark_saved, save_bytes};
+        use deckcraft_engine::cmd::file::{checked_output_format, mark_saved, save_bytes};
         let Some(d) = self.session.active() else { return Err("no presentation is open".into()) };
         let own = d.path.as_deref().and_then(|p| std::path::Path::new(p).file_name()).map(|n| n.to_string_lossy().to_string());
         let (name, save_as) = match (ext, own) {
             (None, Some(own)) => (own, false),
             (ext, _) => (format!("{}.{}", d.title(), ext.unwrap_or("deckcraft")), true),
         };
-        let saved = save_bytes(&d.doc, format_for_path(&name)).map_err(|e| e.to_string()).and_then(|bytes| {
+        let saved = checked_output_format(&name, None)
+            .and_then(|format| save_bytes(&d.doc, format))
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| {
             let host = self.services.host_save.as_mut().ok_or("no page to save to")?;
             host(&name, &bytes, save_as).map_err(|e| format!("Couldn't save {name}: {e}"))?;
             mark_saved(&mut self.session, Some(name.clone())).map_err(|e| e.to_string())
