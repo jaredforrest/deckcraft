@@ -141,6 +141,7 @@ pub fn menu_tree() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
                 ("Print to PDF…", "app.printPdfDialog"),
                 ("-", ""),
                 ("Properties", "file.properties"),
+                ("Version History…", "file.history"),
             ],
         ),
         (

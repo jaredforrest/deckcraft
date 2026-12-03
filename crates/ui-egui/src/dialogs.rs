@@ -16,11 +16,12 @@ pub struct Dialog {
     /// Field values while the dialog is open.
     #[serde(skip)]
     pub fields: std::collections::HashMap<String, String>,
+    pub(crate) history: Option<crate::history_ui::HistoryDialog>,
 }
 
 impl Dialog {
     pub fn new(id: &str) -> Self {
-        Dialog { id: id.into(), params: Value::Null, fields: Default::default(), source: None }
+        Dialog { id: id.into(), params: Value::Null, fields: Default::default(), source: None, history: None }
     }
     pub fn modal(&self) -> bool {
         true
@@ -32,6 +33,7 @@ impl Dialog {
 
 fn title(id: &str) -> &'static str {
     match id {
+        "history" => "Version History",
         "table" => "Insert Table",
         "slideSize" => "Slide Size",
         "headerFooter" => "Header and Footer",
@@ -71,13 +73,20 @@ pub fn show(app: &mut SlideApp, ctx: &egui::Context) {
     }
     let mut open = true;
     let mut close = false;
-    egui::Window::new(title(&d.id))
+    let history = d.id == "history";
+    let mut window = egui::Window::new(title(&d.id))
         .id(egui::Id::new(("dialog", d.id.clone())))
         .collapsible(false)
         .resizable(false)
         .anchor(Align2::CENTER_CENTER, vec2(0.0, -40.0))
-        .open(&mut open)
-        .show(ctx, |ui| {
+        .open(&mut open);
+    if history { window = window.fixed_size(vec2((ctx.content_rect().width()-48.0).clamp(280.0,540.0),(ctx.content_rect().height()-120.0).clamp(200.0,640.0))); }
+    window.show(ctx, |ui| {
+            if history {
+                if let Some(state) = &mut d.history { close = state.body(app, ui); }
+                else { ui.label("Close and reopen Version History."); }
+                return;
+            }
             ui.set_min_width(340.0);
             close = body(app, ui, &mut d);
         });

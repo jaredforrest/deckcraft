@@ -8,6 +8,7 @@ use crate::{DocState, EngineError, Result, Session};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
+        CommandSpec { id:"file.history",label:"Version History…",menu:&["File"],shortcut:None,params:"{action?: list|capture|preview|restore,id?,label?,historyPassword?,document?,revision?,allowDiscard?}",enabled:has_doc,run:crate::lumen_history::command,journal:false,undoable:true },
         cmd!(noundo "file.new", "New Presentation", ["File"], Some("Cmd+N"), "{theme?: name, size?: [w,h] pt, blank?: bool}", always, new),
         cmd!(noundo "file.open", "Open…", ["File"], Some("Cmd+O"), "{path}", always, open),
         cmd!(noundo "file.openBytes", "Open Data", [], None, "{name, data: base64}", always, open_bytes),

@@ -11,6 +11,7 @@ pub mod control;
 pub mod credits;
 pub mod dialogs;
 mod pdf_output;
+mod history_ui;
 mod pdf_publication;
 pub mod fillui;
 pub mod icons;
@@ -358,7 +359,11 @@ impl SlideApp {
             "app.printPdfDialog" => self.open_export_dialog(true)?,
             "app.dialog" => {
                 let d = p.get("id").and_then(Value::as_str).ok_or("missing `id`")?;
-                if d == "export" { self.open_export_dialog(false)?; } else if d == "printPdf" { self.open_export_dialog(true)?; } else { self.dialog = Some(dialogs::Dialog::new(d)); }
+                if d == "export" { self.open_export_dialog(false)?; } else if d == "printPdf" { self.open_export_dialog(true)?; } else {
+                    let mut dialog = dialogs::Dialog::new(d);
+                    if d == "history" { dialog.history = Some(crate::history_ui::HistoryDialog::new(self)); }
+                    self.dialog = Some(dialog);
+                }
             }
             "app.links" => {
                 use deckcraft_engine::links::*;
@@ -471,6 +476,7 @@ impl SlideApp {
                 UiRequest::Dialog { id, params } => {
                     let mut d = dialogs::Dialog::new(&id);
                     d.params = params;
+                    if id == "history" { d.history = Some(crate::history_ui::HistoryDialog::new(self)); }
                     self.dialog = Some(d);
                 }
                 UiRequest::Pane { id } => self.ui.pane = Some(id),

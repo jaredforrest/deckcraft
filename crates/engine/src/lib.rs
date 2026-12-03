@@ -20,8 +20,10 @@ pub mod recovery;
 pub mod sample;
 pub mod tools;
 mod output_formats;
+mod lumen_history;
 
 use std::sync::Arc;
+pub use lumen_document_history::Password as HistoryPassword;
 
 use deckcraft_model::{Presentation, Shape, ShapeId, Slide, SlideId};
 use serde::{Deserialize, Serialize};
