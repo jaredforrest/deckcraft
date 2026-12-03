@@ -11,6 +11,8 @@ use crate::{SlideApp, ribbon};
 pub struct Dialog {
     pub id: String,
     pub params: Value,
+    #[serde(skip)]
+    pub(crate) source: Option<crate::pdf_output::ExportSource>,
     /// Field values while the dialog is open.
     #[serde(skip)]
     pub fields: std::collections::HashMap<String, String>,
@@ -18,7 +20,7 @@ pub struct Dialog {
 
 impl Dialog {
     pub fn new(id: &str) -> Self {
-        Dialog { id: id.into(), params: Value::Null, fields: Default::default() }
+        Dialog { id: id.into(), params: Value::Null, fields: Default::default(), source: None }
     }
     pub fn modal(&self) -> bool {
         true
@@ -46,6 +48,7 @@ fn title(id: &str) -> &'static str {
         "about" => "About DeckCraft",
         "preferences" => "Preferences",
         "export" => "Export",
+        "printPdf" => "Print to PDF",
         "symbol" => "Symbol",
         "equation" => "Equation",
         "spelling" => "Spelling",
@@ -62,6 +65,10 @@ fn title(id: &str) -> &'static str {
 
 pub fn show(app: &mut SlideApp, ctx: &egui::Context) {
     let Some(mut d) = app.dialog.take() else { return };
+    if matches!(d.id.as_str(), "export" | "printPdf") && !d.source.as_ref().is_some_and(|source| source.matches(app)) {
+        app.set_status("The presentation changed; reopen the export destination");
+        return;
+    }
     let mut open = true;
     let mut close = false;
     egui::Window::new(title(&d.id))
@@ -367,9 +374,10 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             }
             ok || cancel
         }
-        "export" => {
-            ui.label("Export the presentation as:");
-            let fmt = d.get("fmt", "pdf");
+        "export" | "printPdf" => {
+            let printing = d.id == "printPdf";
+            ui.label(if printing { "Print to a PDF file. System printer queues are not provided here." } else { "Export the presentation as:" });
+            let fmt = if printing { "pdf".to_string() } else { d.get("fmt", "pdf") };
             for (l, f) in [
                 ("PDF document (.pdf)", "pdf"),
                 ("PNG images (current slide)", "png"),
@@ -378,7 +386,7 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 ("PowerPoint Presentation (.pptx)", "pptx"),
                 ("Outline (.txt)", "outline"),
             ] {
-                if ui.radio(fmt == f, l).clicked() {
+                if !printing && ui.radio(fmt == f, l).clicked() {
                     d.fields.insert("fmt".into(), f.into());
                 }
             }
@@ -428,7 +436,7 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 };
                 json!({"layout": layout, "perPage": per, "includeHidden": d.get("pdfHidden", "false") == "true"})
             };
-            let (ok, cancel) = buttons(ui, "Export");
+            let (ok, cancel) = buttons(ui, if printing { "Save PDF" } else { "Export" });
             if ok {
                 let name = app.session.active().map(|s| s.title()).unwrap_or_else(|| "Presentation".into());
                 let (ext, all) = match fmt.as_str() {
@@ -442,6 +450,15 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 let suggested = format!("{name}.{ext}");
                 if let Some(pick) = app.services.pick_save.as_mut() {
                     if let Some(path) = pick(&suggested) {
+                        if !d.source.as_ref().is_some_and(|source| source.matches(app)) { app.set_status("The presentation changed while choosing a destination"); return true; }
+                        if printing && !std::path::Path::new(&path).extension().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case("pdf")) { app.set_status("Choose a PDF destination ending in .pdf"); return false; }
+                        if printing && d.source.as_ref().is_some_and(|source| source.is_source_destination(&path)) { app.set_status("Export cannot replace the source presentation"); return false; }
+                        if printing {
+                            let rendered = app.session.active().ok_or_else(|| "No presentation is available to print".to_string()).and_then(|s| crate::pdf_output::render_pdf(&s.doc, &pdf_params));
+                            let bytes = match rendered { Ok(bytes) => bytes, Err(error) => { app.set_status(error); return false; } };
+                            match crate::pdf_publication::publish(std::path::Path::new(&path), &bytes) { Ok(()) => app.set_status(format!("Exported {path}")), Err(error) => { app.set_status(error); return false; } }
+                            return true;
+                        }
                         let mut params = json!({"path": path, "all": all});
                         if ext == "pdf"
                             && let (Some(o), Some(extra)) = (params.as_object_mut(), pdf_params.as_object())
@@ -464,10 +481,13 @@ fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                             );
                             if ext == "png" { img.to_png() } else { img.to_jpeg(92) }
                         }
-                        "pdf" => deckcraft_pdf_bytes(&s.doc, &pdf_params),
+                        "pdf" => match crate::pdf_output::render_pdf(&s.doc, &pdf_params) { Ok(bytes) => bytes, Err(error) => { app.set_status(error); return false; } },
                         other => deckcraft_engine::cmd::file::save_bytes(&s.doc, other).unwrap_or_default(),
                     };
                     dl(&suggested, &bytes);
+                } else {
+                    app.set_status("PDF output is unavailable: no destination picker or download provider is configured");
+                    return false;
                 }
             }
             ok || cancel
@@ -923,10 +943,6 @@ fn inset_wrapped(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// PDF bytes with the export dialog's options (web: downloaded instead of written).
-fn deckcraft_pdf_bytes(doc: &deckcraft_model::Presentation, params: &serde_json::Value) -> Vec<u8> {
-    deckcraft_engine::cmd::file::pdf_bytes(doc, params).unwrap_or_default()
-}
 
 #[cfg(test)]
 mod tests {

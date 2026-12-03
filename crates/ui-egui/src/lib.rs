@@ -10,6 +10,8 @@ pub mod canvas;
 pub mod control;
 pub mod credits;
 pub mod dialogs;
+mod pdf_output;
+mod pdf_publication;
 pub mod fillui;
 pub mod icons;
 pub mod media;
@@ -160,6 +162,7 @@ pub const UI_COMMANDS: &[(&str, &str, Option<&str>, &str)] = &[
     ("app.insertVideoDialog", "Video from File…", None, "{}"),
     ("app.saveAsDialog", "Save As…", None, "{}"),
     ("app.exportDialog", "Export…", None, "{}"),
+    ("app.printPdfDialog", "Print to PDF…", Some("Cmd+P"), "{}"),
     ("app.dialog", "Open Dialog", None, "{id}"),
     ("app.links", "Community Links", None, "{}"),
 ];
@@ -351,10 +354,11 @@ impl SlideApp {
             "app.insertAudioDialog" => self.pick_and_insert("audio", "insert.audio"),
             "app.insertVideoDialog" => self.pick_and_insert("video", "insert.video"),
             "app.saveAsDialog" => self.save_as_dialog("deckcraft"),
-            "app.exportDialog" => self.dialog = Some(dialogs::Dialog::new("export")),
+            "app.exportDialog" => self.open_export_dialog(false)?,
+            "app.printPdfDialog" => self.open_export_dialog(true)?,
             "app.dialog" => {
                 let d = p.get("id").and_then(Value::as_str).ok_or("missing `id`")?;
-                self.dialog = Some(dialogs::Dialog::new(d));
+                if d == "export" { self.open_export_dialog(false)?; } else if d == "printPdf" { self.open_export_dialog(true)?; } else { self.dialog = Some(dialogs::Dialog::new(d)); }
             }
             "app.links" => {
                 use deckcraft_engine::links::*;

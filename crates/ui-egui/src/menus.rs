@@ -30,6 +30,7 @@ pub fn ui_shortcut(app: &mut SlideApp, key: egui::Key, m: Mods) -> bool {
         }
         (S, true, true, false) => "app.saveAsDialog",
         (O, true, false, false) => "app.openDialog",
+        (P, true, false, false) => "app.printPdfDialog",
         (P, true, true, false) => "app.palette",
         (Comma, true, false, false) => "app.preferences",
         (Equals | Plus, true, false, false) => "view.zoomIn",
@@ -137,6 +138,7 @@ pub fn menu_tree() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
                 ("Save", "file.save"),
                 ("Save As…", "app.saveAsDialog"),
                 ("Export…", "app.exportDialog"),
+                ("Print to PDF…", "app.printPdfDialog"),
                 ("-", ""),
                 ("Properties", "file.properties"),
             ],
